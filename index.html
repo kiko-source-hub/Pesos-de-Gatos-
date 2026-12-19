@@ -38,6 +38,15 @@ canvas{width:100%;height:230px;display:block}
 <body>
 <h1>🐈 Pesos de Hilda y Vigo</h1>
 
+<div class="card" id="setup" style="display:none">
+  <b>Compartir los pesos</b>
+  <div class="hint">Escribid los dos el mismo código para ver los mismos datos. Si eres el primero, crea uno nuevo y pásaselo a la otra persona.</div>
+  <label for="code">Código compartido</label>
+  <input type="text" id="code" autocomplete="off" autocapitalize="none" placeholder="Pega aquí el código">
+  <button class="btn" id="conn">Conectar</button>
+  <button class="btn alt" id="newc">Crear código nuevo</button>
+</div>
+
 <div class="card">
   <div class="row">
     <button class="cat on" data-c="H">Hilda</button>
@@ -73,6 +82,16 @@ canvas{width:100%;height:230px;display:block}
   <input type="file" id="file" accept="application/json,.json" hidden>
 </div>
 
+<div class="card" id="shared" style="display:none">
+  <div style="font-size:13px;color:var(--mu)">Código compartido</div>
+  <div id="codeTxt" style="font-family:monospace;word-break:break-all;margin:4px 0"></div>
+  <div id="sync" class="hint"></div>
+  <div class="row">
+    <button class="btn alt" id="copyc">Copiar código</button>
+    <button class="btn alt" id="chg">Cambiar código</button>
+  </div>
+</div>
+
 <script>
 const KEY = "pesos-gatos-v1";
 const SEED = [
@@ -86,11 +105,55 @@ let data = [], cat = "H";
 const $ = id => document.getElementById(id);
 const NAME = {H:"Hilda", V:"Vigo"};
 
-function load(){
-  try{ const s = localStorage.getItem(KEY); if(s){ data = JSON.parse(s); return; } }catch(e){}
-  data = SEED.slice();
-}
+const CFG = {apiKey:"AIzaSyDJHPTChZHwuCjql-SkazP-P5zTJcAcOKc",authDomain:"pesosdegatos.firebaseapp.com",projectId:"pesosdegatos",storageBucket:"pesosdegatos.firebasestorage.app",messagingSenderId:"246398910789",appId:"1:246398910789:web:cb62129191f88c81ca7e2c"};
+const CODE_KEY = "pesos-codigo";
+const FB = "https://www.gstatic.com/firebasejs/10.12.2/";
+let cloud = null;
+const keyOf = (d,c)=>d+"_"+c;
+function fromMap(m){ const o=[]; for(const k in m){ const [d,c]=k.split("_"); if(d&&(c==="H"||c==="V")&&typeof m[k]==="number") o.push({d,c,kg:m[k]}); } return o; }
+function localLoad(){ try{ const s = localStorage.getItem(KEY); if(s) return JSON.parse(s); }catch(e){} return null; }
 function persist(){ try{ localStorage.setItem(KEY, JSON.stringify(data)); }catch(e){} }
+function cloudErr(){ $("sync").textContent = "No se pudo guardar en la nube (¿están publicadas las reglas de Firestore?)."; }
+function setEntry(d,c,kg){
+  data = data.filter(x=>!(x.c===c&&x.d===d)); data.push({d,c,kg}); persist(); render();
+  if(cloud) cloud.setDoc(cloud.ref,{[keyOf(d,c)]:kg},{merge:true}).catch(cloudErr);
+}
+function delDate(d){
+  data = data.filter(x=>x.d!==d); persist(); render();
+  if(cloud) cloud.updateDoc(cloud.ref,{[keyOf(d,"H")]:cloud.deleteField(),[keyOf(d,"V")]:cloud.deleteField()}).catch(cloudErr);
+}
+async function connect(code){
+  $("setup").style.display = "none"; $("shared").style.display = "block";
+  $("codeTxt").textContent = code; $("sync").textContent = "Conectando…";
+  try{
+    const [A,F] = await Promise.all([import(FB+"firebase-app.js"), import(FB+"firebase-firestore.js")]);
+    const app = A.initializeApp(CFG);
+    let db; try{ db = F.initializeFirestore(app,{localCache:F.persistentLocalCache()}); }catch(e){ db = F.getFirestore(app); }
+    const ref = F.doc(db,"hogares",code);
+    cloud = {ref, setDoc:F.setDoc, updateDoc:F.updateDoc, deleteField:F.deleteField};
+    F.onSnapshot(ref, snap=>{
+      if(snap.exists()){
+        data = fromMap(snap.data()); persist(); render();
+        $("sync").textContent = snap.metadata.fromCache ? "Sin conexión: se sincronizará al volver." : "Sincronizado ✓";
+      }else if(!snap.metadata.fromCache){
+        const base = localLoad()||SEED, m = {};
+        base.forEach(x=>m[keyOf(x.d,x.c)]=x.kg);
+        F.setDoc(ref,m,{merge:true}).catch(cloudErr);
+      }
+    }, ()=>{ $("sync").textContent = "Sin acceso a la nube. Se usan los datos de este móvil."; });
+  }catch(e){ $("sync").textContent = "Sin conexión con la nube. Se usan los datos de este móvil."; }
+}
+function useCode(c){
+  c = (c||"").trim();
+  if(c.length < 12){ alert("El código debe tener al menos 12 caracteres."); return; }
+  try{ localStorage.setItem(CODE_KEY, c); }catch(e){}
+  connect(c);
+}
+function newCode(){ const a = new Uint8Array(14); crypto.getRandomValues(a); return Array.from(a,x=>(x%36).toString(36)).join(""); }
+$("conn").onclick = ()=>useCode($("code").value);
+$("newc").onclick = ()=>useCode(newCode());
+$("copyc").onclick = async ()=>{ try{ await navigator.clipboard.writeText($("codeTxt").textContent); $("sync").textContent = "Código copiado."; }catch(e){ $("sync").textContent = "Mantén pulsado el código para copiarlo."; } };
+$("chg").onclick = ()=>{ if(confirm("¿Cambiar de código? Dejarás de ver estos datos compartidos.")){ try{ localStorage.removeItem(CODE_KEY); }catch(e){} location.reload(); } };
 function today(){ const t = new Date(); t.setMinutes(t.getMinutes()-t.getTimezoneOffset()); return t.toISOString().slice(0,10); }
 function fmtD(d){ const [y,m,dd] = d.split("-"); return dd+"/"+m+"/"+y.slice(2); }
 function fmtK(k){ return k==null ? "" : k.toFixed(3).replace(".",","); }
@@ -147,15 +210,13 @@ $("save").onclick = ()=>{
   if(kg>100) kg = kg/1000; // si escriben gramos (4375)
   const d = $("dt").value;
   if(!(kg>0) || !d){ $("msg").textContent = "Revisa el peso y la fecha."; return; }
-  data = data.filter(x=>!(x.c===cat && x.d===d));
-  data.push({d, c:cat, kg:Math.round(kg*1000)/1000});
-  persist(); render();
+  setEntry(d, cat, Math.round(kg*1000)/1000);
   $("kg").value = "";
   $("msg").textContent = "Guardado: "+NAME[cat]+" "+fmtK(kg)+" kg.";
 };
 $("tb").onclick = e=>{
   const d = e.target.dataset && e.target.dataset.d;
-  if(d && confirm("¿Borrar todas las pesadas del "+fmtD(d)+"?")){ data = data.filter(x=>x.d!==d); persist(); render(); }
+  if(d && confirm("¿Borrar todas las pesadas del "+fmtD(d)+"?")){ delDate(d); }
 };
 $("exp").onclick = ()=>{
   const a = document.createElement("a");
@@ -168,7 +229,7 @@ $("file").onchange = async ev=>{
   try{
     const arr = JSON.parse(await f.text());
     if(!Array.isArray(arr) || !arr.every(x=>x.d&&(x.c==="H"||x.c==="V")&&x.kg>0)) throw 0;
-    if(confirm("Esto reemplaza los datos actuales por los de la copia. ¿Seguir?")){ data = arr; persist(); render(); $("msg").textContent = "Copia importada."; }
+    if(confirm("Se añadirán o actualizarán los pesos de la copia. ¿Seguir?")){ arr.forEach(x=>setEntry(x.d,x.c,x.kg)); $("msg").textContent = "Copia importada."; }
   }catch(e){ $("msg").textContent = "Ese archivo no es una copia válida."; }
 };
 
@@ -243,7 +304,8 @@ $("file2").onchange = async ev=>{
 
 window.addEventListener("resize", drawChart);
 $("dt").value = today();
-load(); render();
+data = localLoad() || SEED.slice(); render();
+(function(){ let c = null; try{ c = localStorage.getItem(CODE_KEY); }catch(e){} if(c) connect(c); else $("setup").style.display = "block"; })();
 if("serviceWorker" in navigator){ navigator.serviceWorker.register("sw.js").catch(()=>{}); }
 </script>
 </body>
