@@ -23,6 +23,11 @@ h1{font-size:20px;margin:4px 0 14px}
 .btn{width:100%;padding:14px;margin-top:10px;border:0;border-radius:10px;background:var(--ac);color:var(--bt);font:inherit;font-weight:bold}
 .btn.alt{background:var(--card);color:var(--tx);border:1px solid var(--bd)}
 input[type=text],input[type=date]{width:100%;padding:12px;font:inherit;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx)}
+input[type=date]{-webkit-appearance:none;appearance:none;min-width:0;max-width:100%;display:block;height:46px;text-align:center}
+textarea,select{width:100%;padding:12px;font:inherit;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx)}
+textarea{min-height:80px;resize:vertical}
+.foto{width:120px;height:120px;border-radius:50%;margin:4px auto 6px;display:flex;align-items:center;justify-content:center;background:var(--bg);border:2px solid var(--bd);overflow:hidden;font-size:44px}
+.foto img{width:100%;height:100%;object-fit:cover;display:block}
 label{font-size:13px;color:var(--mu);display:block;margin:10px 0 4px}
 .hint{font-size:13px;color:var(--mu);margin-top:6px}
 #msg{font-size:14px;color:var(--mu);margin-top:8px;min-height:20px}
@@ -64,6 +69,25 @@ canvas{width:100%;height:230px;display:block}
 </div>
 
 <div class="card"><div class="sum" id="sum"></div></div>
+
+<div class="card" id="ficha">
+  <div style="text-align:center;font-weight:bold" id="fTit">Ficha</div>
+  <div class="foto" id="fFoto"></div>
+  <button class="btn alt" id="fFotoBtn" style="margin-top:4px">📷 Cambiar foto</button>
+  <input type="file" id="fFile" accept="image/*" hidden>
+  <label for="fNombre">Nombre</label>
+  <input type="text" id="fNombre" autocomplete="off">
+  <label for="fNac">Fecha de nacimiento <span id="fEdad"></span></label>
+  <input type="date" id="fNac">
+  <label for="fSexo">Sexo</label>
+  <select id="fSexo"><option value="">—</option><option>Hembra</option><option>Macho</option></select>
+  <label for="fColor">Color o raza</label>
+  <input type="text" id="fColor" autocomplete="off">
+  <label for="fChip">Número de chip</label>
+  <input type="text" id="fChip" inputmode="numeric" autocomplete="off">
+  <label for="fNotas">Notas (vacunas, veterinario, alergias…)</label>
+  <textarea id="fNotas"></textarea>
+</div>
 
 <div class="card">
   <canvas id="ch"></canvas>
@@ -109,6 +133,51 @@ const CFG = {apiKey:"AIzaSyDJHPTChZHwuCjql-SkazP-P5zTJcAcOKc",authDomain:"pesosd
 const CODE_KEY = "pesos-codigo";
 const FB = "https://www.gstatic.com/firebasejs/10.12.2/";
 let cloud = null;
+const FKEY = "pesos-gatos-fichas-v1";
+let fichas = {H:{}, V:{}};
+try{ const f = JSON.parse(localStorage.getItem(FKEY)||"null"); if(f) fichas = {H:f.H||{}, V:f.V||{}}; }catch(e){}
+function saveFichas(){ try{ localStorage.setItem(FKEY, JSON.stringify(fichas)); }catch(e){} }
+function fichasFrom(m){ return {H:m.ficha_H||{}, V:m.ficha_V||{}}; }
+function setFicha(c, campo, valor){
+  fichas[c] = Object.assign({}, fichas[c], {[campo]: valor}); saveFichas();
+  if(cloud) cloud.setDoc(cloud.ref, {["ficha_"+c]: {[campo]: valor}}, {merge:true}).catch(cloudErr);
+}
+function edad(d){
+  if(!d) return "";
+  const n = new Date(d+"T00:00:00"), t = new Date();
+  let m = (t.getFullYear()-n.getFullYear())*12 + t.getMonth()-n.getMonth();
+  if(t.getDate() < n.getDate()) m--;
+  if(m < 0) return "";
+  const a = Math.floor(m/12), r = m%12;
+  return "(" + (a ? a+(a===1?" año":" años") : "") + (a&&r ? " y " : "") + (r||!a ? r+(r===1?" mes":" meses") : "") + ")";
+}
+function renderFicha(){
+  const f = fichas[cat]||{};
+  const set = (id,v)=>{ const el=$(id); if(document.activeElement!==el) el.value = v||""; };
+  $("fTit").textContent = "Ficha de " + (f.nombre || NAME[cat]);
+  set("fNombre", f.nombre || NAME[cat]); set("fNac", f.nac); set("fSexo", f.sexo);
+  set("fColor", f.color); set("fChip", f.chip); set("fNotas", f.notas);
+  $("fEdad").textContent = edad(f.nac);
+  $("fFoto").innerHTML = f.foto ? '<img alt="Foto">' : "🐈";
+  if(f.foto) $("fFoto").firstChild.src = f.foto;
+}
+[["fNombre","nombre"],["fNac","nac"],["fSexo","sexo"],["fColor","color"],["fChip","chip"],["fNotas","notas"]].forEach(([id,campo])=>{
+  $(id).onchange = ()=>{ setFicha(cat, campo, $(id).value); renderFicha(); };
+});
+$("fFotoBtn").onclick = ()=>$("fFile").click();
+$("fFoto").onclick = ()=>$("fFile").click();
+$("fFile").onchange = ev=>{
+  const file = ev.target.files[0]; ev.target.value = ""; if(!file) return;
+  const img = new Image(), url = URL.createObjectURL(file), c = cat;
+  img.onload = ()=>{
+    const S = 360, k = Math.min(img.width, img.height);
+    const cv = document.createElement("canvas"); cv.width = cv.height = S;
+    cv.getContext("2d").drawImage(img, (img.width-k)/2, (img.height-k)/2, k, k, 0, 0, S, S);
+    URL.revokeObjectURL(url);
+    setFicha(c, "foto", cv.toDataURL("image/jpeg", 0.8)); renderFicha();
+  };
+  img.src = url;
+};
 const keyOf = (d,c)=>d+"_"+c;
 function fromMap(m){ const o=[]; for(const k in m){ const [d,c]=k.split("_"); if(d&&(c==="H"||c==="V")&&typeof m[k]==="number") o.push({d,c,kg:m[k]}); } return o; }
 function localLoad(){ try{ const s = localStorage.getItem(KEY); if(s) return JSON.parse(s); }catch(e){} return null; }
@@ -133,11 +202,12 @@ async function connect(code){
     cloud = {ref, setDoc:F.setDoc, updateDoc:F.updateDoc, deleteField:F.deleteField};
     F.onSnapshot(ref, snap=>{
       if(snap.exists()){
-        data = fromMap(snap.data()); persist(); render();
+        data = fromMap(snap.data()); persist(); render(); fichas = fichasFrom(snap.data()); saveFichas(); renderFicha();
         $("sync").textContent = snap.metadata.fromCache ? "Sin conexión: se sincronizará al volver." : "Sincronizado ✓";
       }else if(!snap.metadata.fromCache){
         const base = localLoad()||SEED, m = {};
         base.forEach(x=>m[keyOf(x.d,x.c)]=x.kg);
+        ["H","V"].forEach(c=>{ if(Object.keys(fichas[c]).length) m["ficha_"+c] = fichas[c]; });
         F.setDoc(ref,m,{merge:true}).catch(cloudErr);
       }
     }, ()=>{ $("sync").textContent = "Sin acceso a la nube. Se usan los datos de este móvil."; });
@@ -203,7 +273,7 @@ function render(){
 
 document.querySelectorAll(".cat").forEach(b=>b.onclick=()=>{
   cat = b.dataset.c;
-  document.querySelectorAll(".cat").forEach(x=>x.classList.toggle("on",x===b));
+  document.querySelectorAll(".cat").forEach(x=>x.classList.toggle("on",x===b)); renderFicha();
 });
 $("save").onclick = ()=>{
   let kg = parseFloat(String($("kg").value).replace(",","."));
@@ -304,7 +374,7 @@ $("file2").onchange = async ev=>{
 
 window.addEventListener("resize", drawChart);
 $("dt").value = today();
-data = localLoad() || SEED.slice(); render();
+data = localLoad() || SEED.slice(); render(); renderFicha();
 (function(){ let c = null; try{ c = localStorage.getItem(CODE_KEY); }catch(e){} if(c) connect(c); else $("setup").style.display = "block"; })();
 if("serviceWorker" in navigator){ navigator.serviceWorker.register("sw.js").catch(()=>{}); }
 </script>
