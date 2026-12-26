@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#1f3864">
+<meta name="theme-color" content="#faf8f5">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>Pesos de Hilda y Vigo</title>
 <style>
-:root{--bg:#faf8f5;--card:#fff;--tx:#222;--mu:#777;--bd:#e3ddd5;--h:#c55a11;--v:#2e75b6;--ac:#1f3864;--bt:#fff}
-@media (prefers-color-scheme:dark){:root{--bg:#17181a;--card:#222426;--tx:#eee;--mu:#9a9a9a;--bd:#38393b;--h:#f08a4b;--v:#6fb1e8;--ac:#8fb0e8;--bt:#111;color-scheme:dark}}
+:root{--bg:#faf8f5;--card:rgba(255,255,255,.88);--tx:#222;--mu:#777;--bd:#e3ddd5;--h:#d6337f;--v:#2e9e5b;--ac:#1f3864;--bt:#fff;color-scheme:light}
 *{box-sizing:border-box}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.15;background:url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%27160%27%20height=%27160%27%3E%3Cg%20fill=%27%23e0509a%27%3E%3Cg%20transform=%27translate%2834%2042%29%20rotate%28-25%29%20scale%281.5%29%27%3E%3Cellipse%20cx=%270%27%20cy=%276%27%20rx=%278%27%20ry=%277%27/%3E%3Cellipse%20cx=%27-10%27%20cy=%27-6%27%20rx=%273.5%27%20ry=%275%27/%3E%3Cellipse%20cx=%27-3.5%27%20cy=%27-11%27%20rx=%273.5%27%20ry=%275%27/%3E%3Cellipse%20cx=%273.5%27%20cy=%27-11%27%20rx=%273.5%27%20ry=%275%27/%3E%3Cellipse%20cx=%2710%27%20cy=%27-6%27%20rx=%273.5%27%20ry=%275%27/%3E%3C/g%3E%3Cg%20transform=%27translate%28114%2030%29%20rotate%2810%29%20scale%281.5%29%27%3E%3Cellipse%20cx=%270%27%20cy=%276%27%20rx=%278%27%20ry=%277%27/%3E%3Cellipse%20cx=%27-10%27%20cy=%27-6%27%20rx=%273.5%27%20ry=%275%27/%3E%3Cellipse%20cx=%27-3.5%27%20cy=%27-11%27%20rx=%273.5%27%20ry=%275%27/%3E%3Cellipse%20cx=%273.5%27%20cy=%27-11%27%20rx=%273.5%27%20ry=%275%27/%3E%3Cellipse%20cx=%2710%27%20cy=%27-6%27%20rx=%273.5%27%20ry=%275%27/%3E%3C/g%3E%3Cg%20transform=%27translate%2846%20122%29%20rotate%2820%29%20scale%281.5%29%27%3E%3Cellipse%20cx=%270%27%20cy=%276%27%20rx=%278%27%20ry=%277%27/%3E%3Cellipse%20cx=%27-10%27%20cy=%27-6%27%20rx=%273.5%27%20ry=%275%27/%3E%3Cellipse%20cx=%27-3.5%27%20cy=%27-11%27%20rx=%273.5%27%20ry=%275%27/%3E%3Cellipse%20cx=%273.5%27%20cy=%27-11%27%20rx=%273.5%27%20ry=%275%27/%3E%3Cellipse%20cx=%2710%27%20cy=%27-6%27%20rx=%273.5%27%20ry=%275%27/%3E%3C/g%3E%3Cg%20transform=%27translate%28124%20108%29%20rotate%28-15%29%20scale%281.5%29%27%3E%3Cellipse%20cx=%270%27%20cy=%276%27%20rx=%278%27%20ry=%277%27/%3E%3Cellipse%20cx=%27-10%27%20cy=%27-6%27%20rx=%273.5%27%20ry=%275%27/%3E%3Cellipse%20cx=%27-3.5%27%20cy=%27-11%27%20rx=%273.5%27%20ry=%275%27/%3E%3Cellipse%20cx=%273.5%27%20cy=%27-11%27%20rx=%273.5%27%20ry=%275%27/%3E%3Cellipse%20cx=%2710%27%20cy=%27-6%27%20rx=%273.5%27%20ry=%275%27/%3E%3C/g%3E%3C/g%3E%3C/svg%3E")}
 html,body{margin:0}
 body{background:var(--bg);color:var(--tx);font:16px/1.4 Arial,Helvetica,sans-serif;padding:16px;padding-top:calc(16px + env(safe-area-inset-top,0px));padding-bottom:calc(16px + env(safe-area-inset-bottom,0px));max-width:520px;margin:0 auto}
 h1{font-size:20px;margin:4px 0 14px}
@@ -201,13 +201,23 @@ async function connect(code){
     const ref = F.doc(db,"hogares",code);
     cloud = {ref, setDoc:F.setDoc, updateDoc:F.updateDoc, deleteField:F.deleteField};
     F.onSnapshot(ref, snap=>{
+      const SK = "pesos-sync-"+code;
+      let first = false; try{ first = !localStorage.getItem(SK); }catch(e){}
       if(snap.exists()){
+        if(first && !snap.metadata.fromCache){
+          // primera vez que este móvil se une a este código: subir los pesos locales que falten en la nube
+          const cd = snap.data(), up = {};
+          (localLoad()||[]).forEach(x=>{ const k = keyOf(x.d,x.c); if(!(k in cd)) up[k] = x.kg; });
+          try{ localStorage.setItem(SK,"1"); }catch(e){}
+          if(Object.keys(up).length) F.setDoc(ref,up,{merge:true}).catch(cloudErr);
+        }
         data = fromMap(snap.data()); persist(); render(); fichas = fichasFrom(snap.data()); saveFichas(); renderFicha();
         $("sync").textContent = snap.metadata.fromCache ? "Sin conexión: se sincronizará al volver." : "Sincronizado ✓";
       }else if(!snap.metadata.fromCache){
         const base = localLoad()||SEED, m = {};
         base.forEach(x=>m[keyOf(x.d,x.c)]=x.kg);
         ["H","V"].forEach(c=>{ if(Object.keys(fichas[c]).length) m["ficha_"+c] = fichas[c]; });
+        try{ localStorage.setItem(SK,"1"); }catch(e){}
         F.setDoc(ref,m,{merge:true}).catch(cloudErr);
       }
     }, ()=>{ $("sync").textContent = "Sin acceso a la nube. Se usan los datos de este móvil."; });
